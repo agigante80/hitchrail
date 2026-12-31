@@ -1,6 +1,7 @@
 # Security policy
 
-Hitchrail starts `claude --dangerously-skip-permissions`. **Anyone who can
+Hitchrail starts `claude --dangerously-skip-permissions`, unless the config
+file gives a project a start command of its own. **Anyone who can
 reach its API can run arbitrary code on that machine as the user who started
 it.** That is what the tool is for, and it is the frame for everything below.
 

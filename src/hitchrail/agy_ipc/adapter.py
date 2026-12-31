@@ -26,6 +26,9 @@ class Antigravity:
         # in `--add-dir=` is already unique per project and per root.
         return launch.launch_argv(binary, folder)
 
+    def runs_project(self, argv: tuple[str, ...], project: str, folder: Path) -> bool:
+        return launch.runs_project(argv, folder)
+
     def trusted(self) -> frozenset[str] | None:
         # Not read from agy's settings: the launch argv's `--add-dir=` skips
         # the trust prompt (measured on 1.3.3, #294), so no folder Hitchrail

@@ -568,6 +568,10 @@ class Tmux:
         # not cosmetic: `find_detached` matches on the argv tail.
         if self.scrub_env:
             argv = ["env", *_scrub_flags(self.scrub_env), *argv]
+        # #530. tmux ends a command at a `;` closing ANY argument, so `a;` in
+        # an operator's start command ran the rest as a tmux command, and lost
+        # the `;` when last. `\;` is its escape, undone before the exec.
+        argv = [f"{a[:-1]}\\;" if a.endswith(";") else a for a in argv]
 
         self._try(
             self._argv(

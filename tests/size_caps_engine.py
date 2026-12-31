@@ -208,7 +208,10 @@ ENGINE_LAYER_CAPS: dict[str, int] = {
     # 1319 for #513: a refused repeat Stop on `exiting` hands back the marker
     # it replaced, whose exit had gone out, rather than leaving no stop at all;
     # `_give_back` takes it, and its docstring says why it differs from a drop.
-    "engine.py": 1319,
+    # 1338 for #530: the argv reader handed to the look, and a project's own
+    # command replacing the built argv, with why its arguments are not logged.
+    # The import block wrapped at `procs`.
+    "engine.py": 1338,
     # #473. The sweep, moved whole from `engine.py`. 465 is the move: most of
     # it is the notes on the races between a scan, a stop and a start, which
     # are the reason the code is shaped as it is. It does not want splitting
@@ -241,7 +244,10 @@ ENGINE_LAYER_CAPS: dict[str, int] = {
     # 461 for #294: a row carries the identifier of the agent found.
     # 462 for #502: a symlink loop or a failing filesystem under a running
     # row reads as a folder that is gone, as `agents.launch_folder` does.
-    "derive.py": 462,
+    # 533 for #530: a launcher's agent has no argv tail to match, so it is
+    # found by its argument list, and an unreadable list refuses rather than
+    # answers `stopped`; and the innermost match, not a launcher left as parent.
+    "derive.py": 533,
     # tmux.py is the module that encodes what tmux actually does
     # rather than what its manual implies, and every entry is a footgun
     # that cost real debugging: prefix matching targets, the colon
@@ -343,7 +349,8 @@ ENGINE_LAYER_CAPS: dict[str, int] = {
     # group is killed even after the child was reaped.
     # 693 for #242: `send_text` through `send-keys -l`, with why the
     # flag is what keeps a prompt from being read as key names.
-    "tmux.py": 693,
+    # 697 for #530: the `;` that ends any argument is escaped, with why.
+    "tmux.py": 697,
     # 413, and thirteen lines over the guideline is not a second job. #18
     # already took the host vocabulary out of this file, and what is left
     # is one dataclass and its startup refusals, which is one thing. The
@@ -409,7 +416,8 @@ ENGINE_LAYER_CAPS: dict[str, int] = {
     # 846 for #437: the rule over a hosts argument, so assignment order cannot
     # matter. 848 for #436: the secure context question in the withheld rule.
     # 856 for #290: the `agents` field, checked at construction like roots.
-    "config.py": 856,
+    # 861 for #530: the `project_commands` field, checked with the agents.
+    "config.py": 861,
     # 409, nine lines over, down from 542. #115 deleted the `?token=`
     # carrier: 135 lines once the two blocks inside `TokenMiddleware`
     # that only served it are counted.

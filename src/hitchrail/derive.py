@@ -17,12 +17,18 @@ from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass, field
 
 from hitchrail import discovery
+from hitchrail.agent import Agent
 from hitchrail.agents import Agents, Configured, launch_folder
 from hitchrail.config import Config
 from hitchrail.procs import Proc, ProcTable
 from hitchrail.sessions import MachineUnreadable, Session, State
 from hitchrail.tmux import Tmux, TmuxUnavailable
 from hitchrail.tmuxnames import is_tmux_argv
+
+
+def _no_argv_reader(pid: int) -> tuple[str, ...]:
+    """The default refuses: "no match" would read a live agent as `stopped`."""
+    raise MachineUnreadable(f"no reader was given for the command line of pid {pid}")
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,9 @@ class Machine:
     # table. The engine supplies a cached reader; `look` defaults to none so
     # a machine looked at without one reports every ceiling as unknown.
     ceiling_mb: Callable[[int], int | None] = lambda pid: None
+    # A process's argument list, by pid (#530). Asked only where a project has
+    # its own start command, and only of processes carrying an agent's marker.
+    argv_of: Callable[[int], tuple[str, ...]] = _no_argv_reader
 
 
 def look(
@@ -69,6 +78,7 @@ def look(
     tmux: Tmux,
     agents: tuple[Configured, ...] = (),
     ceiling_mb: Callable[[int], int | None] = lambda pid: None,
+    argv_of: Callable[[int], tuple[str, ...]] = _no_argv_reader,
 ) -> Machine:
     """One tmux call and one `ps` call, whatever the project count.
 
@@ -133,6 +143,7 @@ def look(
         server_pid=panes.server_pid,
         trusted={c.ident: c.agent.trusted() for c in agents},
         ceiling_mb=ceiling_mb,
+        argv_of=argv_of,
     )
 
 
@@ -281,7 +292,17 @@ def _pane_agent(
     stop with it. An agent whose whole launch tail the process ends with
     wins. The first marker match is kept otherwise, because a pane may hold
     an agent started by hand, which read `running` before #290 and must still.
+
+    #530. A project's own launcher may stay the agent's parent with the
+    project in its own arguments, and then IT is the first match: its pid
+    finds no session link. So the agent is asked for by argument list first.
     """
+    if name in config.project_commands:
+        root = machine.table.by_pid.get(pane_pid)
+        tree = [*([root] if root else []), *machine.table.descendants(pane_pid)]
+        for c in asked:
+            if ours := _launched(name, tree, machine, config, c.agent):
+                return c, ours
     found = [
         (c, proc)
         for c in asked
@@ -329,6 +350,7 @@ def find_detached(
     # actually spawn, and the flags stay inside the quarantine.
     agent = configured.agent
     suffix = _argv_tail(name, config, configured)
+    candidates: list[Proc] = []
     for proc in machine.table.matching(agent.marker):
         if proc.pid in machine.owned:
             continue
@@ -354,9 +376,58 @@ def find_detached(
         # DESCENDANTS, and the server is the pane's parent, never below it.
         if is_tmux_argv(proc.args):
             continue
-        if proc.args.rstrip().endswith(suffix):
-            return proc.pid
-    return None
+        candidates.append(proc)
+    # #530. As well as the tail, never instead: an agent started before the
+    # entry was written still has the default argv.
+    if name in config.project_commands and (
+        ours := _launched(name, candidates, machine, config, agent)
+    ):
+        return ours.pid
+    return next((p.pid for p in candidates if p.args.rstrip().endswith(suffix)), None)
+
+
+def _launched(
+    name: str, procs: list[Proc], machine: Machine, config: Config, agent: Agent
+) -> Proc | None:
+    """The agent this project's own command started, among `procs`.
+
+    The innermost, when a launcher that passed its own arguments on to the
+    agent stayed its parent: both name the project, and only the lower one is
+    the agent, whose pid the link and a Kill are for.
+    """
+    found = [
+        p
+        for p in procs
+        if agent.marker in p.args and _launched_for(name, p, machine, config, agent)
+    ]
+    pids = {p.pid for p in found}
+    inner = (
+        p for p in found if pids.isdisjoint(d.pid for d in machine.table.descendants(p.pid))
+    )
+    # A cycle in a moving table leaves no innermost; still not "none found".
+    return next(inner, found[0] if found else None)
+
+
+def _launched_for(
+    name: str, proc: Proc, machine: Machine, config: Config, agent: Agent
+) -> bool:
+    """Whether a process is the agent this project's own command started.
+
+    Its flags are the launcher's, so there is no tail to match, and a looser
+    match on the `ps` line is one a `grep` for the marker satisfies. The
+    arguments are read with their boundaries instead. An unreadable list is an
+    unreadable machine, never a "no": that would offer Start beside a live
+    agent.
+    """
+    try:
+        argv = machine.argv_of(proc.pid)
+    except (FileNotFoundError, ProcessLookupError):
+        return False  # exited since `ps` was read
+    except OSError as exc:
+        raise MachineUnreadable(
+            f"the command line of pid {proc.pid} could not be read: {exc}"
+        ) from exc
+    return agent.runs_project(argv, name, launch_folder(config, name))
 
 
 def _awaiting_trust(

@@ -278,3 +278,17 @@ def cwd_of(pid: int) -> Path:
     The suffix sits on the last component, so the parent is still the root.
     """
     return Path(f"/proc/{pid}/cwd").readlink()
+
+
+def argv_of(pid: int) -> tuple[str, ...]:
+    """A process's argument list from `/proc`, with its boundaries (#530).
+
+    `ps` joins the arguments with spaces, so its line cannot tell an agent
+    from an editor holding that agent's command line as one argument. Empty
+    for a zombie and for a kernel thread. Raises `OSError` when the process is
+    gone. `fsdecode`, because an argument is bytes and need not be UTF-8.
+    """
+    raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    if not raw:
+        return ()
+    return tuple(os.fsdecode(part) for part in raw.removesuffix(b"\0").split(b"\0"))

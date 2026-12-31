@@ -115,8 +115,8 @@ operating system, and the only thing it holds in memory is an in-flight stop mar
 section here would be N/A on every ticket forever, which trains authors to skip sections.
 
 What replaces it is the thing this project actually risks. Hitchrail spawns
-`claude --dangerously-skip-permissions`, so anyone who can drive its API can run arbitrary code
-as the user who started it. Every ticket states, in plain terms:
+`claude --dangerously-skip-permissions`, or the command its config file gives a project, so
+anyone who can drive its API can run arbitrary code as the user who started it. Every ticket states, in plain terms:
 
 - whether it touches one of the seven controls in `docs/tech-guidelines.md` section 5, and how
 - the exact argv of any new subprocess call (argument list, never a shell)

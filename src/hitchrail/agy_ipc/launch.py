@@ -48,6 +48,22 @@ def launch_argv(binary: str, folder: Path) -> list[str]:
     return [binary, "--dangerously-skip-permissions", "--remote-control", f"{MARKER}{folder}"]
 
 
+def runs_project(argv: tuple[str, ...], folder: Path) -> bool:
+    """`Agent.runs_project` for agy: this folder, and a BARE
+    `--remote-control`. Claude Code takes `--add-dir` too, and may be given
+    this folder while working on another project; there `--remote-control` is
+    followed by that project's name, and here by a flag or by nothing.
+
+    The FIRST `--add-dir=` only: the flag repeats, and another project's agy
+    given this folder as well would otherwise be killed from this row."""
+    if next((a for a in argv if a.startswith(MARKER)), None) != f"{MARKER}{folder}":
+        return False
+    return any(
+        item == "--remote-control" and (following is None or following.startswith("-"))
+        for item, following in zip(argv, (*argv[1:], None), strict=True)
+    )
+
+
 def session_url(pane_text: str | None) -> SessionUrl | None:
     """The LAST link in the pane, or None for `pending`.
 

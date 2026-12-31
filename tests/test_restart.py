@@ -129,6 +129,20 @@ def test_a_clean_restart_starts_once_from_the_stopped_it_derived(root: Path) -> 
     assert tmux.sessions[VESSEL] != old_pane, "a new pane under the same session name"
 
 
+def test_a_restart_starts_a_projects_own_command_again(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#530. The default argv here would bring the permission bypass back."""
+    monkeypatch.setattr(
+        "hitchrail.procs.argv_of", lambda pid: ("claude", "--remote-control", VESSEL)
+    )
+    engine, tmux, _, _ = restartable(root, project_commands={VESSEL: ("/opt/launch",)})
+    engine.restart(VESSEL)
+    agent_exits(tmux)
+    assert engine.advance_restarts() == [VESSEL]
+    assert [argv for _, _, argv in tmux.started] == [["/opt/launch"]]
+
+
 def test_the_new_run_is_a_fresh_conversation(root: Path) -> None:
     engine, tmux, _, _ = restartable(root)
     engine.restart(VESSEL)

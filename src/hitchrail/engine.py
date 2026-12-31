@@ -38,7 +38,17 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from hitchrail import attention, claude_ipc, derive, discovery, ram, signals, statefile, sweep
+from hitchrail import (
+    attention,
+    claude_ipc,
+    derive,
+    discovery,
+    procs,
+    ram,
+    signals,
+    statefile,
+    sweep,
+)
 from hitchrail.agent import AnswerNotSafe, SessionUrl, StopNotSafe, WrapUpWatch
 from hitchrail.agents import Agents
 from hitchrail.config import TOKEN_ENV, Config
@@ -136,6 +146,7 @@ class Engine(SeamMembers, RestartMembers):
         close_pidfd: Callable[[int], None] | None = None,
         owner_uid: Callable[[int], int] | None = None,
         cwd_of: Callable[[int], Path] | None = None,
+        argv_of: Callable[[int], tuple[str, ...]] | None = None,
     ) -> None:
         self.config = config
         # #290. Which agent each root runs, fixed for the life of the engine.
@@ -154,6 +165,7 @@ class Engine(SeamMembers, RestartMembers):
         self._pidfd = signals.Seam.with_defaults(
             open_pidfd, send_signal, close_pidfd, owner_uid, cwd_of
         )
+        self._argv_of = argv_of or procs.argv_of  # #530
         self._meminfo_fn = meminfo_fn or ram.read_meminfo
         # #243. Cached per pid for `ram.CEILING_TTL_S`, because the reader is
         # ten sysfs reads and the listing route asks once per running row on
@@ -245,7 +257,9 @@ class Engine(SeamMembers, RestartMembers):
     # -- reading -------------------------------------------------------
 
     def _look(self) -> Machine:
-        return derive.look(self._procs_fn, self.tmux, self._agents.all(), self._ceiling_mb)
+        return derive.look(
+            self._procs_fn, self.tmux, self._agents.all(), self._ceiling_mb, self._argv_of
+        )
 
     def _ceiling_mb(self, pid: int) -> int | None:
         """`ram.memory_ceiling_mb`, remembered per pid for the TTL."""
@@ -664,7 +678,12 @@ class Engine(SeamMembers, RestartMembers):
         argv = configured.agent.launch_argv(configured.binary, name, Path(path_str))
         # The argv the scrub left (#113): the environment is withheld from
         # the child, never the arguments, so there is nothing in it to hide.
-        logger.info("start %s: starting in %s with %s", name, path_str, argv)
+        shown = argv
+        if (command := self.config.project_commands.get(name)) is not None:
+            # #530. As written: a flag added here would undo what the launcher
+            # leaves out. Its arguments are the operator's, so not logged.
+            argv, shown = list(command), [command[0]]
+        logger.info("start %s: starting in %s with %s", name, path_str, shown)
         try:
             if current.state is State.STALE:
                 # A terminal with no agent in it. Reusing it would start the

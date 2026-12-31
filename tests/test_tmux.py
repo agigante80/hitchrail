@@ -872,6 +872,26 @@ def test_nothing_is_scrubbed_when_nothing_is_named() -> None:
     assert "env" not in spawn
 
 
+def test_an_argument_ending_in_a_semicolon_is_not_a_command_separator() -> None:
+    """#530. tmux reads a trailing `;` on ANY argument as the end of a command,
+    so an operator's `a;` split their launcher's argv in two and the rest was
+    run as a tmux command; as the last argument it silently lost the `;`. A
+    `;` elsewhere is left alone, and so is our own separator after the argv."""
+    run = FakeRunner()
+    tmux = Tmux(prefix="hr-", run=run, scrub_env=("HITCHRAIL_TOKEN",))
+    tmux.new_session("vessel", "/srv/vessel", ["/opt/launch", "a;", "b;c", "d\\;", ";"])
+
+    spawn = next(c for c in run.calls if "new-session" in c)
+    chained = spawn.index(";")
+    assert spawn[spawn.index("/opt/launch") : chained] == [
+        "/opt/launch",
+        "a\\;",
+        "b;c",
+        "d\\\\;",
+        "\\;",
+    ]
+
+
 def test_an_unnamed_session_is_foreign_under_a_placeholder() -> None:
     """#175, and the round 1 review of #189. `docs/api.md` promises a name
     or null, and `""` is neither: `app.js` reads it as falsy and says "no

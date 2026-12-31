@@ -34,6 +34,14 @@ While the version is `0.y.z`, a breaking change may ship as a MINOR.
 
 ### Added
 
+- **A start command for one project (#530).** A `[projects."<root>~<folder>"]`
+  table in the config file, with `command = ["/path/to/launcher"]`, says what
+  Start runs in that project instead of the agent's usual command line. It is
+  run as written with nothing added, so a project can run without
+  `--dangerously-skip-permissions`. The launcher has to pass the project's
+  name on to the agent; the README says how. Nothing changes without an
+  entry. After you add one, restart Hitchrail: a bad entry stops it from
+  starting and is named.
 - **Stop instead, on a restarting row (#511).** Pressing Stop on a row that
   was restarting used to leave the restart in place, so a new session started
   anyway. The row's button now reads Stop instead, and the wait offers it too:

@@ -96,7 +96,9 @@ OUTER_LAYER_CAPS: dict[str, int] = {
     # 1195 for #492: a run whose heard rows were all skipped printed no `...`,
     # so neither the provisional note nor "after the last `...`" may be said,
     # and `_ran` is the one predicate both branches ask.
-    "cli.py": 1195,
+    # 1233 for #530: preflight asks whether a `[projects]` launcher runs and
+    # whether its project is listed; the startup block names the launcher.
+    "cli.py": 1233,
     # 409 to 418 for #78: two entries in the exemption and the argument
     # beside them, which the set's own rule requires of every entry.
     # 418 to 436 for #160: the unauthenticated asset set and the argument

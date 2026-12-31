@@ -30,6 +30,9 @@ class ClaudeCode:
         # `--remote-control`, which is already unique per project.
         return launch.launch_argv(binary, project)
 
+    def runs_project(self, argv: tuple[str, ...], project: str, folder: Path) -> bool:
+        return launch.runs_project(argv, project)
+
     def trusted(self) -> frozenset[str] | None:
         return launch.trusted_folders(self._config_path)
 
