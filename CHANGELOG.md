@@ -30,7 +30,7 @@ workflow's own script so it fails locally instead.
 
 While the version is `0.y.z`, a breaking change may ship as a MINOR.
 
-## Unreleased
+## 0.20.0 - 2026-12-31
 
 ### Added
 
