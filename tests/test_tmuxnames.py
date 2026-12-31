@@ -22,6 +22,7 @@ from hitchrail.tmuxnames import (
     UNNAMED_SESSION,
     foreign_name,
     is_tmux_argv,
+    precedes_the_command,
     sanitize,
 )
 
@@ -230,6 +231,14 @@ def test_the_wider_tmux_family_is_not_claimed() -> None:
     """
     for other in ("tmuxinator", "tmuxp", "tmuxifier", "tmuxinatord"):
         assert not is_tmux_argv(f"{other} start myproject"), other
+
+
+def test_what_runs_in_a_pane_before_its_command_is_recognised() -> None:
+    """argv[0] only, as for tmux: a path or an argument naming env is not env."""
+    for before in ("tmux new-session claude", "env -u X claude", "/usr/bin/env -u X claude"):
+        assert precedes_the_command(before), before
+    for agent in ("claude env", "/bin/sh /opt/env/run", "envoy claude", "/opt/env/claude", ""):
+        assert not precedes_the_command(agent), agent
 
 
 def test_the_binary_constant_is_still_the_stem_everything_matches_on() -> None:

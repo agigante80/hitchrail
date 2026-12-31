@@ -23,7 +23,7 @@ from hitchrail.config import Config
 from hitchrail.procs import Proc, ProcTable
 from hitchrail.sessions import MachineUnreadable, Session, State
 from hitchrail.tmux import Tmux, TmuxUnavailable
-from hitchrail.tmuxnames import is_tmux_argv
+from hitchrail.tmuxnames import is_tmux_argv, precedes_the_command
 
 
 def _no_argv_reader(pid: int) -> tuple[str, ...]:
@@ -296,17 +296,23 @@ def _pane_agent(
     #530. A project's own launcher may stay the agent's parent with the
     project in its own arguments, and then IT is the first match: its pid
     finds no session link. So the agent is asked for by argument list first.
+
+    A process that has not become the agent yet is skipped both ways: counted,
+    an agent that died at once was a successful start.
     """
     if name in config.project_commands:
-        root = machine.table.by_pid.get(pane_pid)
-        tree = [*([root] if root else []), *machine.table.descendants(pane_pid)]
+        tree = [p for p in machine.table.tree(pane_pid) if not precedes_the_command(p.args)]
         for c in asked:
             if ours := _launched(name, tree, machine, config, c.agent):
                 return c, ours
     found = [
         (c, proc)
         for c in asked
-        if (proc := machine.table.first_matching_in_tree(pane_pid, c.agent.marker))
+        if (
+            proc := machine.table.first_matching_in_tree(
+                pane_pid, c.agent.marker, skip=precedes_the_command
+            )
+        )
     ]
     exact = (
         (c, proc)
@@ -372,8 +378,8 @@ def find_detached(
         # the argv outlives the agent: once that first session ends, the server
         # keeps the command line and there is no child left to prefer.
         #
-        # Only this direction needs it. The pane direction searches a pane's
-        # DESCENDANTS, and the server is the pane's parent, never below it.
+        # The pane direction skips more, `precedes_the_command`: the server is
+        # the pane's parent and never below it, but a new pane is its copy.
         if is_tmux_argv(proc.args):
             continue
         candidates.append(proc)

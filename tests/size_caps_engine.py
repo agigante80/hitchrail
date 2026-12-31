@@ -247,7 +247,9 @@ ENGINE_LAYER_CAPS: dict[str, int] = {
     # 533 for #530: a launcher's agent has no argv tail to match, so it is
     # found by its argument list, and an unreadable list refuses rather than
     # answers `stopped`; and the innermost match, not a launcher left as parent.
-    "derive.py": 533,
+    # 539 for the pane process that has not become its agent yet: a copy of
+    # tmux, then `env`, both carrying the agent's own command line.
+    "derive.py": 539,
     # tmux.py is the module that encodes what tmux actually does
     # rather than what its manual implies, and every entry is a footgun
     # that cost real debugging: prefix matching targets, the colon

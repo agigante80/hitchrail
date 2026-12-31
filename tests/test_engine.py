@@ -49,7 +49,7 @@ from hitchrail.engine import (
     UnknownProject,
 )
 from hitchrail.events import EventBus
-from hitchrail.procs import ProcTable, snapshot
+from hitchrail.procs import ProcTable, parse_ps, snapshot
 from hitchrail.tmux import Panes, Tmux, TmuxUnavailable
 from support import DEFAULT_LABEL, make_config, names_outside_the_quarantine
 
@@ -1001,6 +1001,33 @@ def test_the_grace_window_is_bounded(root: Path) -> None:
     with pytest.raises(StartFailed):
         engine.start(proj("vessel"))
     assert sum(clock.slept) <= engine.start_grace + engine.poll_interval
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "tmux new-session -d -s hr-other -- env -u HITCHRAIL_TOKEN {agent}",
+        "env -u HITCHRAIL_TOKEN {agent}",
+        "/usr/bin/env -u HITCHRAIL_TOKEN {agent}",
+    ],
+)
+def test_a_pane_that_has_not_reached_its_agent_is_not_a_start(root: Path, before: str) -> None:
+    """The pane's process is a copy of the tmux server, then `env`, and only
+    then the agent, and all three lines carry the agent's own command line. A
+    look that landed on the first two called an agent that died at once a
+    successful start, on every CI leg once ubuntu-26.04 made `env` slower."""
+    line = before.format(agent=" ".join(launch_argv("claude", proj("vessel"))))
+    looks = iter([ps_row(1001, 1, args=line)])
+
+    def table() -> ProcTable:
+        # Nothing before the launch, the pane's first process on the first look
+        # after it, and then an agent that has already died.
+        return ProcTable(parse_ps(next(looks, "") if tmux.started else ""))
+
+    engine, tmux, _ = start_engine(root, table=table)
+    with pytest.raises(StartFailed):
+        engine.start(proj("vessel"))
+    assert next(looks, None) is None, "no look landed on the process under test"
 
 
 def test_a_failed_start_carries_the_pane_output(root: Path) -> None:

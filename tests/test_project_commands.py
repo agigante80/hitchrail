@@ -128,6 +128,14 @@ def test_a_launched_agent_in_its_pane_is_running(root: Path) -> None:
     assert (row.state, row.pid) == (State.RUNNING, AGENT)
 
 
+def test_the_env_in_front_of_a_launcher_is_not_its_agent(root: Path) -> None:
+    """`env` carries the same argument list and is replaced by the launcher."""
+    wrapped = ("env", "-u", "HITCHRAIL_TOKEN", *LAUNCHED)
+    table = procs_from(ps_row(1001, 1, args=" ".join(wrapped)))
+    engine, _ = _engine(root, table, sessions={NOTES: 1001}, argv_of=lambda pid: wrapped)
+    assert engine.get(NOTES).state is State.STALE
+
+
 SHELL = ("/bin/sh", LAUNCHER, "--remote-control", NOTES)  # then runs `claude "$@"`
 QUOTED = ("/bin/sh", "-c", f"claude --remote-control {NOTES}; echo done")
 

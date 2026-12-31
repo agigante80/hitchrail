@@ -34,6 +34,12 @@ While the version is `0.y.z`, a breaking change may ship as a MINOR.
 
 ## 0.20.0 - 2026-12-31
 
+### Fixed
+
+- A Start whose agent died at once could be reported as a success, over a row
+  that then read `stale`, instead of showing what the agent printed. It
+  depended on timing, and Ubuntu 26.04 made it likely.
+
 ### Added
 
 - **A start command for one project (#530).** A `[projects."<root>~<folder>"]`
