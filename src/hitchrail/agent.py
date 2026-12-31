@@ -135,6 +135,14 @@ class Agent(Protocol):
         detached direction matches it."""
         ...  # pragma: no cover
 
+    def runs_project(self, argv: tuple[str, ...], project: str, folder: Path) -> bool:
+        """Whether this argument list is this agent working on that project,
+        whatever other flags it carries (#530). Asked of an agent an
+        operator's launcher started, whose argv `launch_argv` did not build.
+        Whole arguments only, so an editor holding that agent's command line
+        as ONE argument is not it."""
+        ...  # pragma: no cover
+
     def trusted(self) -> frozenset[str] | None:
         """The folders this agent will start in without asking, read once per
         look, or None when that cannot be told. Never an empty set for

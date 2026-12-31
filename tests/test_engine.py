@@ -49,7 +49,7 @@ from hitchrail.engine import (
     UnknownProject,
 )
 from hitchrail.events import EventBus
-from hitchrail.procs import ProcTable, snapshot
+from hitchrail.procs import ProcTable, parse_ps, snapshot
 from hitchrail.tmux import Panes, Tmux, TmuxUnavailable
 from support import DEFAULT_LABEL, make_config, names_outside_the_quarantine
 
@@ -276,6 +276,22 @@ def test_trust_is_matched_on_the_path_the_agent_was_actually_started_in(
     assert engine.get(proj("vessel")).awaiting_trust is False, (
         "the trust map is keyed on the resolved path the agent was started in"
     )
+
+
+def test_a_running_folder_turned_into_a_symlink_loop_is_not_waiting(root: Path) -> None:
+    """#502, the trust half: the folder became a loop after its agent started,
+    and resolving it for the trust check raised `RuntimeError` on 3.11 and
+    3.12, a 500 for the row. Unresolvable reads as gone, which warns nobody."""
+    shutil.rmtree(root / "vessel")
+    (root / "vessel").symlink_to(root / "vessel2", target_is_directory=True)
+    (root / "vessel2").symlink_to(root / "vessel", target_is_directory=True)
+    engine, _ = engine_for(
+        root,
+        sessions={proj("vessel"): PANE},
+        table=RUNNING_MACHINE[1],
+        agent_config=agent_config(root, trusted=[]),
+    )
+    assert engine.get(proj("vessel")).awaiting_trust is False
 
 
 def test_a_folder_under_a_trusted_ancestor_is_not_waiting(root: Path, tmp_path: Path) -> None:
@@ -987,6 +1003,33 @@ def test_the_grace_window_is_bounded(root: Path) -> None:
     assert sum(clock.slept) <= engine.start_grace + engine.poll_interval
 
 
+@pytest.mark.parametrize(
+    "before",
+    [
+        "tmux new-session -d -s hr-other -- env -u HITCHRAIL_TOKEN {agent}",
+        "env -u HITCHRAIL_TOKEN {agent}",
+        "/usr/bin/env -u HITCHRAIL_TOKEN {agent}",
+    ],
+)
+def test_a_pane_that_has_not_reached_its_agent_is_not_a_start(root: Path, before: str) -> None:
+    """The pane's process is a copy of the tmux server, then `env`, and only
+    then the agent, and all three lines carry the agent's own command line. A
+    look that landed on the first two called an agent that died at once a
+    successful start, on every CI leg once ubuntu-26.04 made `env` slower."""
+    line = before.format(agent=" ".join(launch_argv("claude", proj("vessel"))))
+    looks = iter([ps_row(1001, 1, args=line)])
+
+    def table() -> ProcTable:
+        # Nothing before the launch, the pane's first process on the first look
+        # after it, and then an agent that has already died.
+        return ProcTable(parse_ps(next(looks, "") if tmux.started else ""))
+
+    engine, tmux, _ = start_engine(root, table=table)
+    with pytest.raises(StartFailed):
+        engine.start(proj("vessel"))
+    assert next(looks, None) is None, "no look landed on the process under test"
+
+
 def test_a_failed_start_carries_the_pane_output(root: Path) -> None:
     """ "It did not start" without the reason is a support request."""
     engine, tmux, _ = start_engine(root, table=procs_from(ps_row(1001, 1)))
@@ -1507,6 +1550,20 @@ def test_a_symlink_loop_is_an_engine_error_not_a_runtime_error(tmp_path: Path) -
         engine.start(proj("a"))
 
 
+def test_a_symlink_loop_derives_like_a_missing_project(tmp_path: Path) -> None:
+    """#502. Deriving one row resolves its folder for the argv match, and a
+    loop raised a bare `RuntimeError` there on 3.11 and 3.12, a 500 at the
+    route. On 3.13 `resolve` does not raise, so this passes there either way."""
+    (tmp_path / "a").symlink_to(tmp_path / "b", target_is_directory=True)
+    (tmp_path / "b").symlink_to(tmp_path / "a", target_is_directory=True)
+    engine, _, _ = start_engine(tmp_path)
+    assert engine.get(proj("a")).state is State.STOPPED
+    with pytest.raises(UnknownProject):
+        engine.stop(proj("a"))
+    with pytest.raises(UnknownProject):
+        engine.kill(proj("a"))
+
+
 # -- tmux vanishing mid run ------------------------------------------------
 
 
@@ -1620,6 +1677,28 @@ def test_a_stop_the_adapter_will_not_send_is_an_honest_refusal(root: Path) -> No
     with pytest.raises(StopRefused):
         engine.stop(proj("vessel"))
     assert engine.stopping_since(proj("vessel")) is None
+
+
+def test_a_refused_repeat_stop_leaves_the_first_exit_in_place(root: Path) -> None:
+    """#513. A second Stop on `exiting` claims a fresh marker; refused, it was
+    dropped, and with it the FIRST stop's, whose exit had gone out: the row
+    showed no stop and lost its timeout while that exit was still landing."""
+    clock = FakeClock()
+    engine, tmux = engine_for(
+        root, sessions={proj("vessel"): PANE}, table=RUNNING_MACHINE[1], clock=clock
+    )
+    engine.stop(proj("vessel"))
+    first = engine._stopping[proj("vessel")]
+    began, exit_at = first.began, first.exit_at
+
+    clock.advance(5)
+    tmux.pane_text[proj("vessel")] = DIRTY_INPUT_BOX
+    with pytest.raises(StopRefused):
+        engine.stop(proj("vessel"))
+
+    assert engine._stopping.get(proj("vessel")) is first
+    assert (first.began, first.exit_at, first.withdrawn) == (began, exit_at, False)
+    assert engine.stopping_since(proj("vessel")) == began
 
 
 def test_a_refused_stop_types_nothing(root: Path) -> None:

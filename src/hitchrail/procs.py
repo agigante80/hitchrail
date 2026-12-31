@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -181,19 +182,20 @@ class ProcTable:
         """
         return [p for p in self.procs if marker in p.args]
 
-    def first_matching_in_tree(self, pid: int, marker: str) -> Proc | None:
-        """The marked process at or below `pid`, or `None`.
+    def tree(self, pid: int) -> list[Proc]:
+        """The process `pid` itself, when it is there, then its descendants."""
+        root = self.by_pid.get(pid)
+        return [*([root] if root is not None else []), *self.descendants(pid)]
+
+    def first_matching_in_tree(
+        self, pid: int, marker: str, skip: Callable[[str], bool] = lambda args: False
+    ) -> Proc | None:
+        """The marked process at or below `pid` that `skip` does not refuse, or `None`.
 
         `None` rather than a falsy `Proc`: an object with a truthy type and
         empty fields is how a "not found" becomes a pid of 0 downstream.
         """
-        root = self.by_pid.get(pid)
-        if root is not None and marker in root.args:
-            return root
-        for proc in self.descendants(pid):
-            if marker in proc.args:
-                return proc
-        return None
+        return next((p for p in self.tree(pid) if marker in p.args and not skip(p.args)), None)
 
 
 def snapshot(run: Runner | None = None) -> ProcTable:
@@ -278,3 +280,17 @@ def cwd_of(pid: int) -> Path:
     The suffix sits on the last component, so the parent is still the root.
     """
     return Path(f"/proc/{pid}/cwd").readlink()
+
+
+def argv_of(pid: int) -> tuple[str, ...]:
+    """A process's argument list from `/proc`, with its boundaries (#530).
+
+    `ps` joins the arguments with spaces, so its line cannot tell an agent
+    from an editor holding that agent's command line as one argument. Empty
+    for a zombie and for a kernel thread. Raises `OSError` when the process is
+    gone. `fsdecode`, because an argument is bytes and need not be UTF-8.
+    """
+    raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    if not raw:
+        return ()
+    return tuple(os.fsdecode(part) for part in raw.removesuffix(b"\0").split(b"\0"))

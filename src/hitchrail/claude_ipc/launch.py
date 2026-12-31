@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from itertools import pairwise
 from pathlib import Path
 
 from hitchrail.agent import SessionUrl
@@ -153,6 +154,14 @@ def launch_argv(binary: str, project: str) -> list[str]:
     in this module and nowhere else.
     """
     return [binary, "--dangerously-skip-permissions", REMOTE_CONTROL_MARKER, project]
+
+
+def runs_project(argv: tuple[str, ...], project: str) -> bool:
+    """`Agent.runs_project` for Claude Code: the marker and the project, in
+    either spelling the CLI accepts."""
+    if f"{REMOTE_CONTROL_MARKER}={project}" in argv:
+        return True
+    return (REMOTE_CONTROL_MARKER, project) in pairwise(argv)
 
 
 def _valid_bridge_id(value: object) -> str | None:

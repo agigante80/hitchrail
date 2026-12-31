@@ -96,6 +96,7 @@ def no_real_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
 # The real reader, kept for the tiers that run a real child and want the
 # real answer about it: the browser harness and the live tmux tier.
 REAL_CWD_OF = procs.cwd_of
+REAL_ARGV_OF = procs.argv_of
 
 
 # And the pidfd calls, for the same tiers, passed as `Engine(**REAL_PIDFD)`.
@@ -191,6 +192,19 @@ def no_real_proc_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
     built with no `cwd_of` seam would read `/proc/<pid>/cwd` for a fake pid
     and answer by whatever this machine happens to be running there."""
     monkeypatch.setattr("hitchrail.procs.cwd_of", _no_proc_cwd)
+
+
+def _no_proc_argv(pid: int) -> tuple[str, ...]:
+    raise AssertionError(
+        f"a test read the REAL command line of pid {pid}: pass `argv_of=` to `Engine`"
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_real_proc_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same rule for the command line of a project with its own start
+    command (#530): a fake pid would be matched by whatever holds it here."""
+    monkeypatch.setattr("hitchrail.procs.argv_of", _no_proc_argv)
 
 
 @pytest.fixture(autouse=True)

@@ -32,6 +32,7 @@ from hitchrail.hostnames import (
     origin_parts,
     split_origin,
 )
+from hitchrail.projectcommands import ProjectCommandError, check_project_commands
 from hitchrail.projectnames import explain_name
 from hitchrail.roots import Root, RootError, check_roots, split_identifier
 
@@ -223,6 +224,9 @@ class Config:
     # #290. The agents a root may name besides the default, from the config
     # file's `[agents.<id>]` tables; `agentconfig` says what one IS.
     agents: Mapping[str, AgentSpec] = field(default_factory=dict)
+    # #530. A project's own start command, by identifier; `projectcommands`
+    # says what one IS. Out of the repr: an argument may be a secret.
+    project_commands: Mapping[str, tuple[str, ...]] = field(default_factory=dict, repr=False)
     # The default is Claude Code's state directory. The field name is neutral
     # because the directory is the agent adapter's business, not the server's.
     sessions_dir: Path = field(default_factory=lambda: Path.home() / ".claude" / "sessions")
@@ -292,7 +296,8 @@ class Config:
         self._check_resolved_agent_binary()
         try:
             check_agents(self.agents, ((r.label, r.agent) for r in self.roots))
-        except AgentConfigError as exc:
+            check_project_commands(self.project_commands, [r.label for r in self.roots])
+        except (AgentConfigError, ProjectCommandError) as exc:
             raise ConfigError(str(exc)) from exc
         self._check_numbers()
         self._check_bind_host()

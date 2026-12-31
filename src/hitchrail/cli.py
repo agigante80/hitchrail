@@ -20,7 +20,7 @@ from urllib.parse import quote
 import uvicorn
 from starlette.applications import Starlette
 
-from hitchrail import __version__, claude_ipc, gateway, logs, settings
+from hitchrail import __version__, claude_ipc, discovery, gateway, logs, settings
 from hitchrail.config import (
     TOKEN_ENV,
     Config,
@@ -31,6 +31,7 @@ from hitchrail.config import (
 from hitchrail.engine import Engine
 from hitchrail.events import EventBus
 from hitchrail.hostnames import browse_origin, is_loopback_host, reachable_hosts, served_host
+from hitchrail.projectcommands import entry_name
 from hitchrail.roots import Root, RootError, parse_root_argument
 from hitchrail.server import create_app
 
@@ -430,6 +431,7 @@ def build_config(args: argparse.Namespace) -> Config:
     return Config(
         roots=roots,
         agents=file_settings.agents,
+        project_commands=file_settings.project_commands,
         state_path=settings.state_path_for(config_path),
         config_path=config_path,
         sources=sources,
@@ -589,6 +591,11 @@ def startup_block(config: Config, found: Preflight, level: str) -> list[str]:
             for root in config.roots
             if config.agents
         ),
+        # The launcher only: an argument after it may be a secret (#530).
+        *(
+            f"project {name} starts with {command[0]!r}"
+            for name, command in config.project_commands.items()
+        ),
         f"tmux {found.tmux_binary}, socket {config.tmux_socket or 'the default'}",
         f"sessions prefixed {config.session_prefix!r}, stop timeout {config.stop_timeout:g}s, "
         f"stop policy {config.stop_policy}",
@@ -742,6 +749,36 @@ def _find_agent_binary(
     return problems, found
 
 
+def _unusable_commands(config: Config, look: Callable[[str], str | None]) -> list[str]:
+    """What stops a `[projects]` entry from ever being used here (#530).
+
+    The project must be one the page LISTS, not merely a folder that exists. A
+    link beside the folder it points at is dropped from the listing, so an
+    entry under the link's name would load, and the row would start the
+    default argv with nothing said.
+    """
+    if not config.project_commands:
+        return []
+    problems = [
+        f"{entry_name(name)}: {command[0]!r} is not an executable file"
+        for name, command in config.project_commands.items()
+        if look(command[0]) is None
+    ]
+    try:
+        listed = discovery.list_root_projects(config.roots)
+    except discovery.RootUnavailable as exc:
+        entries = ", ".join(entry_name(name) for name in config.project_commands)
+        return [*problems, f"{entries} cannot be checked: {exc}"]
+    problems.extend(
+        f"{entry_name(name)} names no project Hitchrail lists. Give the name its row "
+        "shows: a link to another project's folder is listed under that folder's name, "
+        "and a `--root` on the command line replaces the file's roots"
+        for name in config.project_commands
+        if name not in listed
+    )
+    return problems
+
+
 def preflight(
     config: Config,
     which: Callable[[str], str | None] | None = None,
@@ -782,6 +819,7 @@ def preflight(
         problems.extend(extra)
         if resolved is not None:
             agents[ident] = resolved
+    problems.extend(_unusable_commands(config, look))
     if not meminfo.exists():
         problems.append(
             f"{meminfo} cannot be read, so the memory guard has nothing to "
@@ -949,6 +987,11 @@ def _outcome_line(outcome: claude_ipc.PluginOutcome, times: int = 1) -> str:
     return f"{line} ({'; '.join(notes)})" if notes else line
 
 
+def _ran(heard: list[claude_ipc.PluginOutcome]) -> bool:
+    """Whether any heard row is one `progress` printed a `...` for."""
+    return any(o.result != "skipped" for o in heard)
+
+
 # No second listing ran behind the rows of an interrupt or a failure (#464).
 _PROVISIONAL = "The rows above are provisional: `updated` only means the update ran cleanly."
 
@@ -1032,8 +1075,9 @@ def update_plugins_command(argv: list[str]) -> int:
         # a script or a person can match on it rather than on the prose.
         print(f"hitchrail: {exc.code}: {exc}", file=sys.stderr)
         # Only with rows to qualify: a refresh or a first listing that fails
-        # leaves none. `note:` keeps a second line from reading as a code.
-        if heard:
+        # leaves none, and a `skipped` row qualifies nothing, since no update
+        # ran for it (#492). `note:` keeps a second line from reading as a code.
+        if _ran(heard):
             print(f"hitchrail: note: {_PROVISIONAL}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
@@ -1046,9 +1090,11 @@ def update_plugins_command(argv: list[str]) -> int:
         # The progress line arrives when an update FINISHES, so the one in
         # flight is on neither stream. "If": a Ctrl-C during the refresh, a
         # listing, or after the last update had none in flight, and from
-        # here those cannot be told apart.
+        # here those cannot be told apart. Only rows that printed a `...`
+        # count: skipped rows print none, so "after the last `...`" would
+        # point at a line that was never written (#492).
         said = "no plugin update had finished."
-        if heard:
+        if _ran(heard):
             said = f"{_PROVISIONAL} If one was running, it is the plugin after the last `...`."
         print(f"hitchrail: interrupted: {said}", file=sys.stderr)
         return 130

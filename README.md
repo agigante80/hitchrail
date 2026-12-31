@@ -129,7 +129,8 @@ taken by hand: `uv run pytest -m screenshots` regenerates every one of them.
 
 ## What it costs you to run this
 
-Hitchrail starts `claude --dangerously-skip-permissions`. **Anyone who can reach
+Hitchrail starts `claude --dangerously-skip-permissions`, except in a project
+you give [a start command of its own](#a-start-command-for-one-project). **Anyone who can reach
 its API can run arbitrary code on that machine as you.**
 
 Every control below is built and tested, including on a real socket rather than
@@ -291,7 +292,7 @@ does not vendor or install any of them.
 | **tmux 2.1+** | every session Hitchrail starts lives in a tmux session; this is the whole mechanism, not an option. 2.1 is where exact `=` targets and the `#{pid}` format arrived, and older fails closed with every agent shown as detached; only 3.x is tested | `tmux -V` |
 | **Claude Code on `PATH`** | it is what Hitchrail runs. Configurable with `--agent-binary`. The binary is self contained: no node, no npm, whichever installer you used, because the npm package ships the same native executable | `claude --version` |
 | **Linux** | memory pressure is read from `/proc/meminfo`, and the process table from `ps`. macOS has neither in this form, which is why the package declares `Operating System :: POSIX :: Linux` | |
-| **Python 3.11+** | `uvx` and `pipx` handle this for you; `pip` needs it already there | `python3 --version` |
+| **Python 3.11+** | `uvx` handles this for you. `pipx` installs with the Python it runs on unless given `--python 3.11 --fetch-python=missing`, and `pip` needs it already there | `python3 --version` |
 
 **Hitchrail installs no runtime and checks no version of one.** That table is
 the whole list, and the agent needs nothing beyond itself. Your own PROJECTS are
@@ -681,6 +682,60 @@ even if the root's `agent` changed since it started. What differs:
   unknown rather than guessing. Open the pane to answer one.
 - **Plugins are updated for the default agent only**, below. The settings
   page names the configured agents the update leaves out.
+
+### A start command for one project
+
+Some projects need the agent started differently: with another set of flags,
+or without the permission bypass. Name the project in the config file, as its
+root's label, `~`, and its folder, and say what Start runs there:
+
+```toml
+[projects."main~notes"]
+command = ["/usr/local/bin/notes-agent"]
+```
+
+`command` is a list: the launcher's absolute path, then its arguments, one
+item each. There is no shell, so `~`, `$HOME` and quotes mean nothing in it.
+It runs in the project's folder **exactly as written, with nothing added**, so
+`--dangerously-skip-permissions` is there only if your launcher passes it.
+Every other project starts as before.
+
+The launcher has to do three things:
+
+- **Say which project it is**, so Hitchrail can find the agent again. For
+  Claude Code pass `--remote-control` and the same `<root>~<folder>` name. For
+  Antigravity pass `--add-dir=<the folder's real path>` as one argument,
+  before any other `--add-dir=`, and `--remote-control` alone, never
+  `--remote-control=true`.
+- **`exec` the agent**, or stay running as its parent.
+- **Start the agent its root is configured with.** Stop types that agent's
+  keys.
+
+```sh
+#!/bin/sh
+exec claude --remote-control 'main~notes'
+```
+
+Without the project's name a start is reported as failed after a few seconds,
+the row reads `stale` although the agent is running, and the next Start
+replaces it. If its terminal is lost the row reads `stopped`, and Start would
+put a second agent in the folder. An Antigravity launcher without the
+`--add-dir=` is taken for Claude Code.
+
+- **Only the config file sets this.** The page neither shows it nor changes
+  it, and no request can.
+- **A bad entry stops Hitchrail from starting**, and is named: a launcher that
+  is missing or not executable, or a project that is not listed. So remove
+  the entry when you rename the folder or delete the launcher. It never falls
+  back to the usual command. A `--root` that leaves the project out is refused
+  for the same reason; for a run on another folder, give `--config` a file
+  without the entry.
+- **The launcher runs as you.** Keep it writable by you alone.
+- **The log and the startup lines name the launcher, not its arguments.** They
+  are still visible to `ps`, so put a secret in a file the launcher reads.
+- **Before removing an entry, stop its session.** Hitchrail looks for the
+  launcher's agent only while the entry is there, so one that has lost its
+  terminal would read `stopped`.
 
 ### Updating the agent's plugins
 

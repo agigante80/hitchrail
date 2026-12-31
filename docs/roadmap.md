@@ -73,10 +73,16 @@ out if the phase runs long. `server.py`'s split (#205) moved to Phase 26 on
 2026-10-09, because the restart route reaches that file first.
 
 Phase 23 closed re-shaped on 2026-10-10 and left two things here. #504,
-agy's `--add-dir=` answering agy's trust prompt for every folder, is Andrea's
-decision and holds the next release, since agy is already in `## Unreleased`.
-And the S25 watch at 360 CSS px (#468, #485), which has slipped four phases
-running and covers the bar, Restart, the countdown and the agent chip.
+agy's `--add-dir=` answering agy's trust prompt for every folder, was decided
+on 2026-10-11 as kept and stated, with a test tying the argv to the README;
+letting agy ask instead is #517 in Backlog, which starts with a measurement.
+The S25 watch at 360 CSS px ran on 2026-10-11 and closed #468. It filed #518
+(the row's buttons shrink into their padding) and #519 (a frozen uptime). The
+rest ran the same day on the Pixel, set to 360 CSS px. The wrap up countdown
+and the agent chip both fit the row. #485 closed: Android's font size does not
+reach the page in Chrome 155, and at Chrome's own enlarged zoom a Restart still
+lands, but the sticky header and fixed footer leave the list almost no room
+(#520), and the bar overlaps its wordmark (#521).
 
 Done when a reboot brings back what was running, exactly once each, without a
 person tapping anything, and the security argument has been rewritten rather

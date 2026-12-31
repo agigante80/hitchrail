@@ -38,7 +38,17 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from hitchrail import attention, claude_ipc, derive, discovery, ram, signals, statefile, sweep
+from hitchrail import (
+    attention,
+    claude_ipc,
+    derive,
+    discovery,
+    procs,
+    ram,
+    signals,
+    statefile,
+    sweep,
+)
 from hitchrail.agent import AnswerNotSafe, SessionUrl, StopNotSafe, WrapUpWatch
 from hitchrail.agents import Agents
 from hitchrail.config import TOKEN_ENV, Config
@@ -61,6 +71,7 @@ from hitchrail.sessions import (
     NotAsking,
     NotDetached,
     NotOurs,
+    NotRestarting,
     NotRunning,
     OperatorDisabled,
     OperatorPinned,
@@ -135,6 +146,7 @@ class Engine(SeamMembers, RestartMembers):
         close_pidfd: Callable[[int], None] | None = None,
         owner_uid: Callable[[int], int] | None = None,
         cwd_of: Callable[[int], Path] | None = None,
+        argv_of: Callable[[int], tuple[str, ...]] | None = None,
     ) -> None:
         self.config = config
         # #290. Which agent each root runs, fixed for the life of the engine.
@@ -153,6 +165,7 @@ class Engine(SeamMembers, RestartMembers):
         self._pidfd = signals.Seam.with_defaults(
             open_pidfd, send_signal, close_pidfd, owner_uid, cwd_of
         )
+        self._argv_of = argv_of or procs.argv_of  # #530
         self._meminfo_fn = meminfo_fn or ram.read_meminfo
         # #243. Cached per pid for `ram.CEILING_TTL_S`, because the reader is
         # ten sysfs reads and the listing route asks once per running row on
@@ -244,7 +257,9 @@ class Engine(SeamMembers, RestartMembers):
     # -- reading -------------------------------------------------------
 
     def _look(self) -> Machine:
-        return derive.look(self._procs_fn, self.tmux, self._agents.all(), self._ceiling_mb)
+        return derive.look(
+            self._procs_fn, self.tmux, self._agents.all(), self._ceiling_mb, self._argv_of
+        )
 
     def _ceiling_mb(self, pid: int) -> int | None:
         """`ram.memory_ceiling_mb`, remembered per pid for the TTL."""
@@ -428,15 +443,30 @@ class Engine(SeamMembers, RestartMembers):
         with self._stopping_guard:
             marker.typing = False
 
-    def _give_back(self, name: str, marker: StopMarker, resume: WrapUpWatch | None) -> None:
+    def _give_back(
+        self,
+        name: str,
+        marker: StopMarker,
+        resume: WrapUpWatch | None,
+        restore: StopMarker | None = None,
+    ) -> None:
         """Undo a claim whose sequence never went out.
 
         A refused Exit now goes back to the wrap up it interrupted (#407): the
         prompt WAS sent and is still queued, so the person, shown a refusal,
-        is right to expect the wrap up to end in an exit. Every other claim
+        is right to expect the wrap up to end in an exit. A repeated Stop on
+        `exiting` replaced a marker whose exit DID go out, so that one goes
+        back (#513): dropping the claim alone left the row with no stop and
+        no timeout while the first exit was still landing. Every other claim
         has nothing to go back to and is dropped: a wait must not outlive a
         request that was never sent.
         """
+        if resume is None and restore is not None:
+            with self._stopping_guard:
+                marker.withdrawn = True
+                if self._stopping.get(name) is marker:
+                    self._stopping[name] = restore
+            return
         if resume is None:
             self._drop(name, marker)
             return
@@ -648,7 +678,12 @@ class Engine(SeamMembers, RestartMembers):
         argv = configured.agent.launch_argv(configured.binary, name, Path(path_str))
         # The argv the scrub left (#113): the environment is withheld from
         # the child, never the arguments, so there is nothing in it to hide.
-        logger.info("start %s: starting in %s with %s", name, path_str, argv)
+        shown = argv
+        if (command := self.config.project_commands.get(name)) is not None:
+            # #530. As written: a flag added here would undo what the launcher
+            # leaves out. Its arguments are the operator's, so not logged.
+            argv, shown = list(command), [command[0]]
+        logger.info("start %s: starting in %s with %s", name, path_str, shown)
         try:
             if current.state is State.STALE:
                 # A terminal with no agent in it. Reusing it would start the
@@ -847,6 +882,7 @@ class Engine(SeamMembers, RestartMembers):
         # section, and only the caller that wrote the marker types. The table
         # on the ticket is the whole rule.
         resume: WrapUpWatch | None = None
+        replaced: StopMarker | None = None
         with self._stopping_guard:
             current = self._stopping.get(name)
             held = self._kill_held.get(name)
@@ -870,6 +906,7 @@ class Engine(SeamMembers, RestartMembers):
             elif current is not None:
                 # A repeated Stop on `exiting`, as before #242, keeping the
                 # ceiling flag so the dialog still says why it is exiting.
+                replaced = current
                 typing = StopMarker(
                     now,
                     "exiting",
@@ -905,7 +942,7 @@ class Engine(SeamMembers, RestartMembers):
             else:
                 agent.request_stop(self.tmux, name, settle=self._sleep)
         except TmuxUnavailable as exc:
-            self._give_back(name, typing, resume)
+            self._give_back(name, typing, resume, replaced)
             raise MachineUnreadable(str(exc)) from exc
         except StopNotSafe as exc:
             logger.info("stop %s: refused, %s", name, exc)
@@ -921,13 +958,13 @@ class Engine(SeamMembers, RestartMembers):
             # Translated at this boundary rather than let through. The server
             # catching an agent's exception would put agent knowledge in the
             # HTTP layer, which is the whole point of the quarantine.
-            self._give_back(name, typing, resume)
+            self._give_back(name, typing, resume, replaced)
             raise StopRefused(str(exc)) from exc
         except BaseException:
             # Anything else, too (#407): a marker left `closing` with no watch
             # made every later Stop a no-op and was invisible to the sweep and
             # to expiry, so only a Kill could clear it.
-            self._give_back(name, typing, resume)
+            self._give_back(name, typing, resume, replaced)
             raise
         else:
             # On success only (#427), and this was a `finally`. Every failure
@@ -1283,6 +1320,7 @@ __all__ = [
     "NotAsking",
     "NotDetached",
     "NotOurs",
+    "NotRestarting",
     "NotRunning",
     "OperatorDisabled",
     "OperatorPinned",

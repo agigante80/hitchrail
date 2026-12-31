@@ -14,16 +14,21 @@ prefixed sessions only, and no `kill-server` anywhere.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import shlex
+import signal
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 import test_live_tmux as live
-from conftest import REAL_CWD_OF, REAL_PIDFD
+from conftest import REAL_ARGV_OF, REAL_CWD_OF, REAL_PIDFD
 from hitchrail import agy_ipc, claude_ipc
 from hitchrail.agentconfig import DEFAULT_AGENT, AgentSpec
 from hitchrail.config import Config
@@ -280,3 +285,66 @@ def test_a_root_of_each_agent_is_derived_stale_and_detached(
     finally:
         for orphan in orphans.values():
             orphan.close()
+
+
+# An agent that outlives its terminal: it ignores the hangup and reads nothing.
+SURVIVOR = f"""#!{sys.executable}
+import signal, time
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+time.sleep(120)
+"""
+
+
+@pytest.mark.parametrize("label", [CLAUDE_ROOT, AGY_ROOT])
+def test_a_projects_own_launcher_runs_as_written_and_is_found_detached(
+    server: PrivateTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, label: str
+) -> None:
+    """#530, the whole path on a real tmux: the launcher gets the operator's
+    arguments byte for byte, in the project's folder, without the token; the
+    agent it execs is running, then detached once its session is killed, and
+    End ends it. Neither argv is one `launch_argv` builds, so the tail match
+    alone reads the second state as `stopped`."""
+    monkeypatch.setenv("HITCHRAIL_TOKEN", "EXAMPLE")
+    machine = TwoRoots(server, tmp_path)
+    name, folder = machine.name(label), machine.folders[label]
+    agent = TwoRoots._shim(server, f"{label}-survivor", SURVIVOR)
+    marked = {
+        CLAUDE_ROOT: ["--remote-control", name, "--channels", "x"],
+        AGY_ROOT: ["--remote-control", f"--add-dir={folder}", "--verbose"],
+    }[label]
+    seen = tmp_path / "seen"
+    launcher = TwoRoots._shim(
+        server,
+        f"{label}-launcher",
+        "#!/bin/sh\n"
+        f'{{ pwd; echo "${{HITCHRAIL_TOKEN-unset}}"; printf \'%s\\n\' "$@"; }} > {seen}\n'
+        f"exec {shlex.join([str(agent), *marked])}\n",
+    )
+    arguments = ["a b", "$HOME", "mid;", "", "back\\;", "last;"]
+    engine = Engine(
+        config=replace(
+            machine.engine.config, project_commands={name: (str(launcher), *arguments)}
+        ),
+        tmux=Tmux(prefix=PREFIX, socket=server.socket, scrub_env=("HITCHRAIL_TOKEN",)),
+        meminfo_fn=lambda: PLENTY,
+        cwd_of=REAL_CWD_OF,
+        argv_of=REAL_ARGV_OF,
+        **REAL_PIDFD,
+    )
+    engine.start(name)
+    session = f"{PREFIX}{name}"
+    server.created.append(session)
+    row = engine.get(name)
+    assert row.state is State.RUNNING
+    try:
+        assert seen.read_text().splitlines() == [str(folder), "unset", *arguments]
+        assert server.run("kill-session", "-t", f"={session}").returncode == 0
+        server.created.remove(session)
+        assert _until(lambda: engine.get(name).state is State.DETACHED)
+        assert engine.get(name).pid == row.pid
+        engine.signal_detached(name)
+        assert _until(lambda: engine.get(name).state is State.STOPPED)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            assert row.pid is not None
+            os.kill(row.pid, signal.SIGKILL)

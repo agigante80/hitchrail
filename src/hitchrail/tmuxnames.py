@@ -75,6 +75,22 @@ def is_tmux_argv(args: str) -> bool:
     return _is_tmux_binary(PurePosixPath(head[0]).name)
 
 
+def precedes_the_command(args: str) -> bool:
+    """Whether a pane's process has not become the command it was given yet.
+
+    A pane starts as a fork of the tmux server, with the server's argv, then
+    execs the `env` that `new_session` puts in front to scrub the token, and
+    only then the agent. All three lines can carry the agent's own command
+    line. `env` always execs or exits, so it is never the agent, whoever ran
+    it: a launcher's `#!/usr/bin/env` line passes through here too.
+
+    Seen 2026-12-31: on ubuntu-26.04 runners the first look after a start
+    lands before the agent.
+    """
+    head = args.split(maxsplit=1)
+    return bool(head) and (is_tmux_argv(args) or PurePosixPath(head[0]).name == "env")
+
+
 def _is_tmux_binary(name: str) -> bool:
     """Whether a basename names tmux itself, allowing a version or build suffix.
 

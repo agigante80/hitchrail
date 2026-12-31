@@ -1,6 +1,6 @@
 [project]
 name = "hitchrail"
-version = "0.19.1"
+version = "0.20.0"
 description = "Start and stop headless Claude Code sessions across a folder of projects, from a phone-first web UI."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -103,7 +103,9 @@ ignore = [
 "tests/*" = ["S104", "S105", "S106", "S603", "S607"]
 
 [tool.mypy]
-python_version = "3.11"
+# No python_version, deliberately (#10): mypy then checks the interpreter it
+# runs on, so each CI matrix leg types its own Python. A pin here made all
+# three legs check 3.11. The 3.11 floor is held by the 3.11 leg.
 strict = true
 files = ["src", "tests"]
 warn_unreachable = true
@@ -173,6 +175,7 @@ source_modules = [
   "hitchrail.agy_ipc",
   "hitchrail.agent",
   "hitchrail.agentconfig",
+  "hitchrail.projectcommands",
   "hitchrail.agents",
   "hitchrail.ram",
   "hitchrail.events",
@@ -327,6 +330,7 @@ also_copy = [
   "src/hitchrail/claude_ipc/adapter.py",
   "src/hitchrail/agent.py",
   "src/hitchrail/agentconfig.py",
+  "src/hitchrail/projectcommands.py",
   "src/hitchrail/agents.py",
   "src/hitchrail/claude_ipc/exit_menu.py",
   "src/hitchrail/claude_ipc/keys.py",

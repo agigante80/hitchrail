@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hitchrail.agentconfig import DEFAULT_AGENT, AgentSpec
+from hitchrail.projectcommands import entry_name
 from hitchrail.projectnames import explain_name
 from hitchrail.roots import Root, RootError, parse_root_argument
 
@@ -162,6 +163,8 @@ class FileSettings:
     # #290. `[agents.<id>]` tables, by identifier. Empty is every root on the
     # default agent, which is what a file written before #290 means.
     agents: Mapping[str, AgentSpec] = field(default_factory=dict)
+    # #530. `[projects."<root>~<folder>"]` tables: what Start runs there.
+    project_commands: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 # The schema is CLOSED. A misspelt key silently ignored is a setting the
@@ -169,8 +172,17 @@ class FileSettings:
 # wrong kind of quiet.
 _ROOT_KEYS = frozenset({"label", "path", "enabled", "agent"})
 _AGENT_KEYS = frozenset({"package", "binary"})
+_PROJECT_KEYS = frozenset({"command"})
 _TOP_KEYS = frozenset(
-    {"roots", "session_prefix", "stop_prompt", "stop_prompt_timeout", "stop_policy", "agents"}
+    {
+        "roots",
+        "session_prefix",
+        "stop_prompt",
+        "stop_prompt_timeout",
+        "stop_policy",
+        "agents",
+        "projects",
+    }
 )
 
 
@@ -261,6 +273,7 @@ def read_config_file(path: Path) -> FileSettings:
         raise SettingsError(f"{path}: stop_policy must be a string")
     return FileSettings(
         agents=_read_agents(path, data.get("agents", {})),
+        project_commands=_read_projects(path, data.get("projects", {})),
         roots=tuple(roots),
         session_prefix=prefix,
         stop_prompt=prompt,
@@ -292,4 +305,31 @@ def _read_agents(path: Path, raw: object) -> dict[str, AgentSpec]:
         if not isinstance(binary, str):
             raise SettingsError(f"{path}: agents.{ident}: binary must be a string")
         found[ident] = AgentSpec(package=package, agent_binary=binary)
+    return found
+
+
+def _read_projects(path: Path, raw: object) -> dict[str, tuple[str, ...]]:
+    """`[projects."<root>~<folder>"]` tables, types only, as `_read_agents`:
+    what a usable identifier or command IS lives in `projectcommands`."""
+    if not isinstance(raw, dict):
+        raise SettingsError(
+            f'{path}: `projects` must be a table of tables, `[projects."<root>~<folder>"]`'
+        )
+    found: dict[str, tuple[str, ...]] = {}
+    for identifier, table in raw.items():
+        entry = entry_name(identifier)
+        if not isinstance(table, dict):
+            raise SettingsError(f"{path}: {entry} is not a table")
+        stray = set(table) - _PROJECT_KEYS
+        if stray:
+            raise SettingsError(
+                f"{path}: {entry} has an unknown key {sorted(stray)[0]!r}; "
+                f"the keys are {sorted(_PROJECT_KEYS)}"
+            )
+        command = table.get("command")
+        # Never a string to be split: that would be a shell's job, and there
+        # is no shell between this file and the agent.
+        if not isinstance(command, list) or not all(isinstance(c, str) for c in command):
+            raise SettingsError(f"{path}: {entry}: command must be a list of strings")
+        found[identifier] = tuple(command)
     return found

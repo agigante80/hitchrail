@@ -72,8 +72,9 @@ named fails until it is done:
 
 1. **A package `src/hitchrail/<name>_ipc/`** with an adapter class that
    satisfies `agent.Agent`: `package`, `marker`, `answer_keys`,
-   `has_plugins`, the launch argv, trust, the session link, the stop and wrap
-   up keys, answers and the screen reads. Implement only what was SEEN on the
+   `has_plugins`, the launch argv, whether an argv an operator's launcher
+   produced is this agent on a given project (`runs_project`), trust, the
+   session link, the stop and wrap up keys, answers and the screen reads. Implement only what was SEEN on the
    agent's screen, with the captured bytes quoted on the ticket; anything
    else answers as unknown (`None`, or an empty key set), because a guessed
    screen types into a person's draft. `agy_ipc/` is the smallest example.
@@ -128,7 +129,8 @@ its own root level config file needs a reason before it is adopted.
 
 ## 5. Security rules
 
-Hitchrail spawns `claude --dangerously-skip-permissions`. Anyone who can drive its
+Hitchrail spawns `claude --dangerously-skip-permissions`, or the command the
+config file gives a project (`projectcommands.py`). Anyone who can drive its
 API can run arbitrary code as the user who started it. Every rule below is
 non negotiable and each has a test that asserts the refusal.
 

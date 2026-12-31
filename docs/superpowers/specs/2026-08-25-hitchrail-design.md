@@ -100,6 +100,13 @@ keeps the three things the product rests on:
    Each agent's argv is built in its own package, as `claude_ipc.launch_argv`
    builds Claude Code's.
 
+   One exception since #530, and it keeps the sentence above true: the config
+   file may give ONE project a whole argument list, `[projects."<root>~<folder>"]`,
+   run as written with nothing substituted or appended. It is not a template
+   and no request can set or read it. The agent it starts has no known argv
+   tail, so derivation asks the agent's package whether the process's
+   argument list, read with its boundaries, names that project.
+
 **One quarantined package per agent**, each shaped like `claude_ipc/`: the
 only code that knows that agent's undocumented internals (how to launch it,
 how to find its process, how to ask it to stop, how to read its screen, and
@@ -444,8 +451,9 @@ and a test reads the real route table to keep it so.
 ## 5. Security
 
 The threat model is not incidental to this project. Hitchrail spawns
-`claude --dangerously-skip-permissions`. Anyone who can drive its API can run
-arbitrary code as the user who started it.
+`claude --dangerously-skip-permissions`, or the command the config file gives a
+project (#530). Anyone who can drive its API can run arbitrary code as the
+user who started it.
 
 The mobile requirement makes network binding the normal case rather than the
 exception, so the token path is the main path.
